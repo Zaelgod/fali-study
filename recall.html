@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>大题背诵自测 · 法理自习室</title><link rel="stylesheet" href="styles.css">
+<style>
+.recall-wrap{max-width:850px;margin-inline:auto;padding:34px 0 55px}.recall-wrap h1{font:700 clamp(1.8rem,4vw,2.5rem)/1.4 var(--serif);margin-block:18px 6px}.back-study{color:#425967;text-decoration:underline;text-underline-offset:4px}.recall-wrap .subtitle{color:var(--muted);margin-bottom:22px}.recall-body{padding:clamp(18px,4vw,38px)}.recall-tools,.recall-action{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.recall-tools{border-bottom:1px solid var(--line);padding-bottom:16px}.recall-action{margin-top:17px}.recall-body h2{font:700 clamp(1.28rem,3vw,1.65rem)/1.65 var(--serif);margin:20px 0 12px}.recall-body textarea{display:block;width:100%;font:inherit;line-height:1.65;padding:13px 14px;border:1px solid var(--line);border-radius:6px;min-height:132px;resize:vertical;background:white;color:var(--ink);margin-top:8px}.recall-body label{font-size:.93rem}.recall-body button{cursor:pointer}.recall-check{margin-top:20px;border-top:1px solid var(--line);padding-top:16px}.recall-check h3{font:700 1.1rem var(--serif);margin-bottom:10px}.recall-check label{display:flex;align-items:flex-start;gap:9px;line-height:1.65;margin:10px 0}.recall-check input{margin-top:.43em;accent-color:#335750}.recall-check .source{margin:14px 0 0}.recall-fine{color:var(--muted);font-size:.84rem}.recall-wrap button:focus-visible,.recall-wrap select:focus-visible,.recall-wrap textarea:focus-visible{outline:3px solid #ac772a;outline-offset:3px}
+</style></head><body><main class="wrap recall-wrap"><a class="back-study" href="index.html#/home">返回法理自习室</a><h1>大题背诵自测</h1><p class="subtitle">选一章，先口述或写下答案，再逐条勾选自己答出的要点。</p>
+<section class="card recall-body"><div class="recall-tools"><label for="chap">选择章节</label><select class="pick" id="chap"></select></div><h2 id="prompt"></h2><label for="draft">我的作答 <span class="recall-fine">（选填）</span></label><textarea id="draft" placeholder="写下你能回忆起的关键词和理由…"></textarea><div class="recall-action"><button id="reveal" type="button" class="btn btn-primary" aria-expanded="false" aria-controls="check">展开参考要点</button><button id="next-card" type="button" class="btn btn-light">随机换一题</button></div><section id="check" class="recall-check" hidden><h3>对照要点</h3><div id="points"></div><p id="progress" class="recall-fine" aria-live="polite"></p><p id="origin" class="source"></p></section><p id="saving" class="source"></p></section></main><script>
+(()=>{
+  const cards=[
+    ["导论","法理学有哪些基本研究方法？分别举例说明可以怎样使用。","导论练习 · 简答第 1 题",["阶级分析。考察特定历史条件下法律体现哪些阶级的意志和利益。","价值分析。说明评价一项法律的价值立场和标准，例如它如何回应人的需要。","实证分析。通过调查、比较或历史考察等方法收集经验材料，用事实检验命题。"]],
+    ["第一章","法具备哪些基本特征？","第一章练习 Part 2 · 简答",["调整社会关系。法通过规范人的行为来调整社会关系，具有一般性。","由国家制定或认可，体现国家意志。","以规定权利和义务为主要内容，为行为提供指引。","实施以国家强制力为保障，日常遵守也可以出于自觉。"]],
+    ["第二章","根据讲义，概括法产生的一般规律。","第二章 Part 1 练习 · 简答第 2 题",["交代历史背景。私有制和阶级逐步形成，法与国家组织相伴发展。","交代调整方式。对个别事情的处理逐步发展为一般性规则。","交代规范形式。习惯逐渐成为习惯法，继而发展成成文法。","交代规范分化。法律、道德、宗教从混合状态逐步走向相对独立。","交代历史性。依本章理论，法有其产生、发展和消亡的历史条件。"]],
+    ["第三章","人权在国内法中通过哪些环节得到保护？","第三章练习 Part 4 · 人权的国内法保护",["宪法确认人权保障的基本原则与基本权利。","立法规定权利的内容、范围及保护权利所需的程序。","行政机关依法履行保护职责，同时受权限和程序约束。","司法提供纠纷解决与权利救济，公正的审判程序本身也是保障。"]],
+    ["第四章","民事纠纷中，在什么情况下可以适用习惯？从法的渊源角度说明理由。","第四章 Part 2 练习 · 论述，依据《民法典》第十条",["法律优先。先查明相关法律是否已经作出规定。","没有法律规定时，可以考察是否存在可适用的习惯。","说明限制。适用习惯须符合公序良俗。","说明效力根据。《民法典》为习惯补充成文规定提供了依据，不能用习惯排除已有法律规定。"]],
+    ["第五章","法律关系的客体有哪些类型？每类举一例。","第五章 Part 3 练习 · 法律关系的客体",["物。例如买卖标的物中的一辆自行车。","非物质财富。可举智力成果，也可举名誉、肖像等与人身相联系的利益。","行为及其结果。例如依修理合同提供的修理行为及修复成果。"]],
+    ["第六章","从法律性、社会性、意志性三个方面解释法律行为。","第六章练习 Part 3 · 简答",["法律性。行为受法律调整，能够产生法律后果。","社会性。行为具有社会意义，会对社会关系产生影响。","意志性。行为在人能够控制的意志支配下实施。"]],
+    ["第七章","简述责任法定原则对设定、追究和减免法律责任的要求。","第七章练习 Part 4 · 责任法定原则",["责任的种类和形式应有明文依据，不能任意增设。","预先规定何种行为产生何种责任，据此认定并追究责任。","责任减轻、免除的事由和幅度也应预先规定，由有权机关依法适用。"]],
+    ["第八章","处理一件争议时，怎样体现法律思维的特点？","第八章练习 Part 2 · 简答",["以法律为准绳，寻找可适用的规范、原则和法律理由。","围绕权利义务分析，说明谁有何种请求、谁承担什么义务。","在法定程序中思考，交代应由谁按什么程序处理。","充分说理，把事实、依据和结论连接起来，使人理解结论如何得出。"]],
+    ["第九章","清末维新派的变法主张有什么理论依据？提出了哪些制度改革？","第九章练习 Part 2 · 论述第 1 题",["理论依据包括近代权利思想，强调自由、平等和权利的法律保障。","说明民权思想，涉及人民的权威和人民的权利。","主张法律随时代而变，改革旧律，以民众需要为立法考量。","反对君主专制，主张开国会、立宪法，以君主立宪为改革目标。"]],
+    ["第十章","经济发展与法律发展之间有怎样的双向联系？","第十章练习 P2 · 论述第 3 题",["经济发展产生制度需求，为法律发展提供动力。","法律发展反过来提供稳定的法律环境，保障并促进经济活动。","用同一例子说明两个方向。例如新交易催生新规则，明确的规则又稳定交易预期。"]],
+    ["第十一章","民主与法治的关系可以从哪两个方向论述？","第十一章练习 P1 · 简答第 1 题",["民主是法治的基础，影响法治的价值取向、基本要求和制度形态。","法治保障民主，以法律确认和维护民主权利与自由。","法治确认民主制度、规范政治运行，为民主的实现和发展提供保障。"]],
+    ["第十二章","如何理解经济基础对法的决定作用以及法对经济的反作用？","第十二章练习 P1 · 简答第 1 题",["经济基础制约法的性质和内容。","经济发展变化影响法的发展趋势，也影响法律作用的实现程度。","法律确认和维护基本经济制度。","法律调节经济行为、维护秩序，为经济运行与生产力发展提供保障。"]]
+  ];
+  const at=id=>document.getElementById(id);
+  let index=0, canSave=true, saved={};
+  try{ const x=JSON.parse(localStorage.getItem('fali.recall.v1')||'{}');if(x&&typeof x==='object')saved=x;}catch{canSave=false;}
+  function entry(){return saved[index]||(saved[index]={draft:'',checks:[]});}
+  function save(){if(canSave)try{localStorage.setItem('fali.recall.v1',JSON.stringify(saved));}catch{canSave=false;} at('saving').textContent=canSave?'作答和勾选记录保存在当前浏览器。':'本次练习可继续，关闭页面后作答记录可能无法保留。';}
+  function tally(){at('progress').textContent='本题已回忆出 '+entry().checks.length+' / '+cards[index][3].length+' 个要点。背诵自评单独记录。';}
+  function reveal(show){at('check').hidden=!show;at('reveal').setAttribute('aria-expanded',String(show));at('reveal').textContent=show?'收起参考要点':'展开参考要点';}
+  function render(){
+    const [chapter,prompt,source,points]=cards[index], current=entry();
+    at('chap').value=index;at('prompt').textContent=prompt;at('origin').textContent='出处：'+source;at('draft').value=current.draft||'';
+    at('points').replaceChildren(...points.map((point,i)=>{
+      const label=document.createElement('label'),box=document.createElement('input');
+      box.type='checkbox';box.checked=current.checks.includes(i);label.append(box,document.createTextNode(point));
+      box.addEventListener('change',()=>{current.checks=current.checks.filter(v=>v!==i);if(box.checked)current.checks.push(i);save();tally();});return label;
+    }));reveal(false);tally();save();
+  }
+  cards.forEach(([label],i)=>at('chap').add(new Option(label,String(i))));
+  at('chap').onchange=()=>{index=Number(at('chap').value);render();};
+  at('draft').oninput=()=>{entry().draft=at('draft').value;save();};
+  at('reveal').onclick=()=>reveal(at('check').hidden);
+  at('next-card').onclick=()=>{index=(index+1+Math.floor(Math.random()*(cards.length-1)))%cards.length;render();at('prompt').setAttribute('tabindex','-1');at('prompt').focus();};
+  render();
+})();
+</script></body></html>
