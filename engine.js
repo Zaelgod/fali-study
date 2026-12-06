@@ -13,7 +13,9 @@
   const ids = Array.from(byId.keys());
   const isFill = id => byId.get(id).type === "fill";
   const fillIds = ids.filter(isFill);
-  const emptyState = () => ({ active: null, history: [], mistakes: {} });
+  const chapterOrder = [...new Set(bank.map(q => q.topic))];
+  const orderedIds = chapterOrder.flatMap(topic => bank.filter(q => q.topic === topic).map(q => q.id));
+  const emptyState = () => ({ active: null, studies: {}, studyScope: null, history: [], mistakes: {} });
   let state = emptyState();
   let storageAvailable = true;
   let lastStored;
@@ -40,7 +42,14 @@
           !loaded.active.ids.every(id => byId.has(id)) || !loaded.active.answers || !loaded.active.flags)) {
         loaded.active = null;
       }
+      if (!loaded.studies || typeof loaded.studies !== "object" || Array.isArray(loaded.studies)) loaded.studies = {};
+      loaded.studyScope ??= null;
       state = loaded;
+      if (state.active && state.active.mode !== "exam") {
+        migrateLegacyPractice(state.active);
+        state.active = null;
+        persist();
+      }
     } catch {
       // Keep the last readable copy for the current tab.
     }
@@ -149,28 +158,114 @@
   }
 
   function startFillPractice() {
-    refresh();
-    if (state.active) return state.active;
-    if (!fillIds.length) return null;
-    return start("fill", shuffle(fillIds).slice(0, REVIEW_SIZE));
+    return openStudy("fill");
   }
 
   function startPractice(selectedIds) {
+    if (!selectedIds) return openStudy("wrong");
     refresh();
-    if (state.active) return state.active;
-    const candidates = [...new Set((selectedIds || Object.keys(state.mistakes)).map(String))]
-      .filter(id => byId.has(id) && Object.hasOwn(state.mistakes, id));
-    if (!candidates.length) return null;
-    const chosen = selectedIds ? candidates : shuffle(candidates).slice(0, REVIEW_SIZE);
-    return start("practice", chosen);
+    const selected = [...new Set(selectedIds.map(String))].filter(id => byId.has(id) && Object.hasOwn(state.mistakes, id));
+    if (!selected.length) return null;
+    return openStudy(selected.length === 1 ? "item:" + selected[0] : "selection:" + selected.join(","));
   }
 
   function startTopicPractice(topic) {
+    return openStudy("topic:" + topic);
+  }
+
+  function studyCandidates(scope) {
+    if (scope === "all") return [...orderedIds];
+    if (scope === "fill") return [...fillIds];
+    const separator = scope.indexOf(":");
+    const kind = separator < 0 ? scope : scope.slice(0, separator);
+    const key = separator < 0 ? "" : scope.slice(separator + 1);
+    switch (kind) {
+      case "topic": return orderedIds.filter(id => byId.get(id).topic === key);
+      case "type": return orderedIds.filter(id => byId.get(id).type === key);
+      case "item": return byId.has(key) ? [key] : [];
+      case "selection": return [...new Set(key.split(","))].filter(id => byId.has(id) && Object.hasOwn(state.mistakes, id));
+      case "wrong": return orderedIds.filter(id => Object.hasOwn(state.mistakes, id));
+      case "wrong-topic": return orderedIds.filter(id => byId.get(id).topic === key && Object.hasOwn(state.mistakes, id));
+      case "paper": {
+        const record = state.history.find(entry => entry.id === key);
+        return (record?.wrongIds || []).filter(id => byId.has(id) && Object.hasOwn(state.mistakes, id));
+      }
+      default: return [];
+    }
+  }
+
+  const canonicalScope = scope => scope === "type:fill" ? "fill" : scope;
+  const newStudy = (scope, ids) => ({ scope, ids, index: 0, answers: {}, checked: {}, startedAt: Date.now() });
+  function migrateLegacyPractice(active) {
+    const scope = active.mode === "fill" ? "fill" : active.mode === "topic" ? "topic:" + active.topic :
+      active.ids.length === 1 ? "item:" + active.ids[0] : "wrong";
+    const candidates = studyCandidates(scope);
+    const session = newStudy(scope, [...new Set([...candidates, ...active.ids])]);
+    session.index = Math.max(0, session.ids.indexOf(active.ids[active.index]));
+    session.answers = active.answers;
+    session.startedAt = active.startedAt || session.startedAt;
+    session.flags = active.flags;
+    state.studies[scope] = session;
+    state.studyScope = scope;
+  }
+
+  function openStudy(scope = "all", restart = false) {
     refresh();
-    if (state.active) return state.active;
-    const candidates = bank.filter(question => question.topic === topic).map(question => question.id);
+    if (typeof scope !== "string") return null;
+    scope = canonicalScope(scope);
+    const existing = Object.hasOwn(state.studies, scope) ? state.studies[scope] : null;
+    if (existing && !restart) {
+      if (state.studyScope !== scope) {
+        state.studyScope = scope;
+        persist();
+      }
+      return existing;
+    }
+    const candidates = studyCandidates(scope);
     if (!candidates.length) return null;
-    return start("topic", shuffle(candidates).slice(0, REVIEW_SIZE), topic);
+    const session = newStudy(scope, candidates);
+    state.studies[scope] = session;
+    state.studyScope = scope;
+    persist();
+    return session;
+  }
+
+  function setStudyIndex(scope, index) {
+    refresh();
+    const session = state.studies[canonicalScope(scope)];
+    if (!session?.ids || !Number.isInteger(index)) return;
+    session.index = Math.max(0, Math.min(session.ids.length - 1, index));
+    state.studyScope = session.scope;
+    persist();
+  }
+
+  function setStudyAnswer(scope, id, selected) {
+    refresh();
+    const session = state.studies[canonicalScope(scope)];
+    if (!session?.ids?.includes(id) || Object.hasOwn(session.checked, id)) return;
+    writeAnswer(session, id, selected);
+    state.studyScope = session.scope;
+    persist();
+  }
+
+  function checkStudy(scope, id, reveal = false) {
+    refresh();
+    const session = state.studies[canonicalScope(scope)];
+    if (!session?.ids?.includes(id)) return null;
+    if (Object.hasOwn(session.checked, id)) return session.checked[id];
+    const answer = session.answers[id] || [];
+    if (!reveal && !isAnswered(id, answer)) return null;
+    const correct = isCorrect(id, answer);
+    session.checked[id] = correct;
+    state.studyScope = session.scope;
+    updateMistake(id, answer, correct, Date.now());
+    if (Object.keys(session.checked).length === session.ids.length) {
+      const wrongIds = session.ids.filter(qid => !session.checked[qid]);
+      saveRecord({ ...session, mode: "study", flags: session.flags || {},
+        topic: session.scope.startsWith("topic:") ? session.scope.slice(6) : null }, wrongIds, Date.now());
+    }
+    persist();
+    return correct;
   }
 
   function setIndex(index) {
@@ -186,13 +281,17 @@
     if (!active) return;
     const id = questionId == null ? active.ids[active.index] : String(questionId);
     if (!active.ids.includes(id)) return;
+    writeAnswer(active, id, selected);
+    persist();
+  }
+
+  function writeAnswer(session, id, selected) {
     const question = byId.get(id);
     const answer = cleanAnswer(question, selected);
     if (question.type !== "multiple" && question.type !== "fill" && answer.length > 1) return;
     const hasInput = question.type === "fill" ? answer.some(text => text.length > 0) : answer.length > 0;
-    if (hasInput) active.answers[id] = answer;
-    else delete active.answers[id];
-    persist();
+    if (hasInput) session.answers[id] = answer;
+    else delete session.answers[id];
   }
 
   function toggleFlag() {
@@ -205,31 +304,24 @@
     persist();
   }
 
-  function submit() {
-    refresh();
-    const active = state.active;
-    if (!active) return null;
-    const endedAt = Date.now();
-    const wrongIds = [];
-    for (const id of active.ids) {
-      const mistake = state.mistakes[id];
-      if (isCorrect(id, active.answers[id])) {
-        if (mistake && ++mistake.streak >= 2) delete state.mistakes[id];
-      } else {
-        wrongIds.push(id);
-        state.mistakes[id] = {
-          id,
-          wrongCount: (mistake?.wrongCount || 0) + 1,
-          streak: 0,
-          lastAnswer: active.answers[id] || [],
-          lastWrongAt: endedAt
-        };
-      }
+  function updateMistake(id, answer, correct, time) {
+    const mistake = state.mistakes[id];
+    if (correct) {
+      if (mistake && ++mistake.streak >= 2) delete state.mistakes[id];
+    } else {
+      state.mistakes[id] = {
+        id, wrongCount: (mistake?.wrongCount || 0) + 1, streak: 0,
+        lastAnswer: answer || [], lastWrongAt: time
+      };
     }
+  }
+
+  function saveRecord(active, wrongIds, endedAt) {
     const correctCount = active.ids.length - wrongIds.length;
     const record = {
       id: window.crypto?.randomUUID?.() || endedAt.toString(36) + "-" + Math.random().toString(36).slice(2),
       mode: active.mode,
+      scope: active.scope || null,
       topic: active.topic,
       ids: active.ids,
       answers: active.answers,
@@ -242,6 +334,21 @@
       wrongIds
     };
     state.history.unshift(record);
+    return record;
+  }
+
+  function submit() {
+    refresh();
+    const active = state.active;
+    if (!active) return null;
+    const endedAt = Date.now();
+    const wrongIds = [];
+    for (const id of active.ids) {
+      const correct = isCorrect(id, active.answers[id]);
+      updateMistake(id, active.answers[id], correct, endedAt);
+      if (!correct) wrongIds.push(id);
+    }
+    const record = saveRecord(active, wrongIds, endedAt);
     state.active = null;
     persist();
     return record;
@@ -268,6 +375,7 @@
       return { ...state, storageAvailable };
     },
     getStats, startExam, startPractice, startTopicPractice, startFillPractice, setIndex, setAnswer,
+    openStudy, setStudyIndex, setStudyAnswer, checkStudy,
     toggleFlag, submit, isCorrect, isAnswered, getBlankResults,
     discardActive() {
       refresh();

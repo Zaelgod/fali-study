@@ -48,18 +48,21 @@
   const duration = ms => Math.max(0,ms)<60000 ? Math.max(1,Math.round(ms/1000))+" 秒" : Math.round(ms/60000)+" 分钟";
   const route = () => location.hash.replace(/^#\/?/,"").split("/");
   const go = r => { if(location.hash === "#/"+r) render(); else location.hash = "/"+r; };
-  let allTopics = false, sheetOpen = false, historyFilter = "all", resultFilter = "all", mistakeFilter = "", previousRoute="";
-  let pendingStart = null;
-  const topics = () => {
-    const result = new Map();
-    for(const q of E.bank){const topic=topicOf(q);if(!result.has(topic))result.set(topic,[]);result.get(topic).push(q.id);}
-    return result;
-  };
+  let sheetOpen = false, resultFilter = "all", mistakeFilter = "", previousRoute = "";
+
+  function scopeRoute(scope) {
+    return "study/" + encodeURIComponent(scope);
+  }
+
+  function decodeScope(value) {
+    try { return decodeURIComponent(value) || "all"; }
+    catch { return "all"; }
+  }
   function pageHead(title, extra="", sub=""){
     return '<div class="page-heading"><div><h1>'+html(title)+'</h1>'+(sub?'<p class="subtitle">'+html(sub)+'</p>':"")+'</div>'+extra+'</div>';
   }
   function nav(active) {
-    const items=[["home","home","学习首页"],["mistakes","notebook","错题本"],["history","clock","考试记录"]];
+    const items=[["practice","book","练习"],["tests","sheet","考试"]];
     return '<header class="mast"><div class="wrap mast-inner"><a class="brand" href="#/home" aria-label="法理自习室首页"><span class="brand-icon">'+icon("book")+'</span><span><span class="brand-name">法理自习室</span><span class="brand-en" lang="en">JURISPRUDENCE</span></span></a><nav class="topnav" aria-label="主导航">'+items.map(([dest,i,label])=>'<a href="#/'+dest+'"'+(active===dest?' class="current" aria-current="page"':'')+'>'+icon(i)+label+'</a>').join("")+'</nav><div class="device" title="成绩和错题保存在当前浏览器">'+icon("device")+'本机学习</div></div></header>';
   }
   function today() {
@@ -68,30 +71,10 @@
   }
   function stat(label, val, unit, glyph){return '<div class="stat"><span class="stat-name">'+icon(glyph)+label+'</span><strong class="stat-value">'+html(val)+'<span class="stat-unit">'+html(unit)+'</span></strong></div>';}
   function title(label,glyph,cool=false){return '<div class="title-with-icon"><span class="small-icon'+(cool?" cool":"")+'">'+icon(glyph)+'</span><h2 class="card-title">'+html(label)+'</h2></div>';}
-  function dashboard(s) {
-    const stats=E.getStats(), groups=[...topics()], visible=allTopics?groups:groups.slice(0,4);
-    const active=s.active;
-    const featTitle=active && active.mode!=="exam"?"继续"+modeName(active.mode):"法理学模拟考试";
-    const count=active ? active.ids.length : 50;
-    const cta=active?link("继续作答","exam","btn-gold","play"):button("开始模拟考试","start-exam","btn-gold","play");
-    const fillLink=link("填空专项","fill","btn-hero-fill");
-    const another=active?'<button type="button" class="text-btn" data-act="start-exam">新建模拟考试</button>':"";
-    const recallLink='<a class="recall-link" href="recall.html">'+icon("book")+'<span>大题背诵自测</span>'+icon("chevron")+'</a>';
-    const kicker=active?"进行中的"+modeName(active.mode):"随机组卷";
-    return pageHead("学习工作台",today())+'<div class="dashboard-grid"><section class="hero"><div class="hero-content"><div class="hero-kicker">'+kicker+'</div><h2>'+featTitle+'</h2><div class="hero-facts"><span>共 '+count+' 道题</span><i class="divider"></i><span>满分 '+(count*2)+' 分</span></div><div class="hero-cta">'+cta+fillLink+another+'<button type="button" class="text-btn" data-act="rules">考试规则</button></div></div><div class="temple" aria-hidden="true"><canvas id="temple-art"></canvas></div></section><section class="card stats-card"><div class="card-heading">'+title("学习数据","chart",true)+'</div><div class="stats-list">'+stat("已完成考试",stats.exams,"场","list")+stat("历史最高分",stats.best??"—",stats.best==null?"":"分","trophy")+stat("待复习错题",stats.wrong,"道","notebook")+'</div></section></div><div class="dashboard-grid dashboard-lower"><section class="card topics-card"><div class="card-heading">'+title("专题练习","stack",true)+'<span class="counter">'+groups.length+' 个专题 · '+stats.total+' 道题</span></div>'+visible.map(([name,ids])=>'<button type="button" class="topic-row" data-act="topic" data-topic="'+html(name)+'" aria-label="练习专题：'+html(name)+'"><span class="topic-symbol">'+icon("sheet")+'</span><span class="topic-text">'+html(name)+'</span><span class="topic-count">'+ids.length+' 题</span>'+icon("chevron")+'</button>').join("")+(groups.length>4?'<button class="topic-more" type="button" data-act="topics-more">'+(allTopics?"收起专题":"查看全部 "+groups.length+" 个专题")+icon(allTopics?"up":"down")+'</button>':"")+recallLink+'</section><section class="card mistake-card"><div class="card-heading">'+title("错题复习","notebook")+'</div><div class="study-note"><div class="note-art" aria-hidden="true"><i></i></div><div><strong>'+(stats.wrong?'有 '+stats.wrong+' 道题待巩固':'暂无待复习错题')+'</strong><p>'+(stats.wrong?"从个人错题中随机抽取练习。":"交卷后，错题会自动收录在这里。")+'</p></div></div><div class="practice-line">'+icon("shuffle")+'<span>后续模拟考试会随机混入已收录的错题。</span></div>'+(stats.wrong?button("开始错题练习","practice-wrong","btn-light btn-block","rotate"):link("打开错题本","mistakes","btn-light btn-block","notebook"))+'</section></div>';
-  }
-  function fillView(s) {
-    const count=E.bank.filter(q=>q.type==="fill").length;
-    const size=Math.min(10,count);
-    const resume=s.active?.mode==="fill";
-    const primary=resume?link("继续填空练习","exam","btn-primary","play"):button("开始填空练习","start-fill","btn-primary","play");
-    const newPaper=resume?button("新建填空练习","start-fill","btn-light"):"";
-    return '<a class="back" href="#/home">'+icon("back")+'学习首页</a>'+pageHead("填空专项")+
-      '<section class="card fill-intro"><div class="meta-line">'+icon("sheet")+'题库共 '+count+' 道填空题</div>'+
-      '<h2>随机练习 '+size+' 题</h2><p>按题干中的编号逐空填写。每题 2 分，一题中的空全部答对即可得分。</p>'+
-      '<p>交卷后可以逐空核对答案，错题会收进你的错题本。</p>'+
-      '<div class="fill-actions">'+primary+newPaper+'</div></section>';
-  }
+  const shared = { E, html, icon, button, link, pageHead };
+  const modules = window.StudyModules({ ...shared, today, stat, title });
+  const study = window.StudyRoom.create({ ...shared, typeName, formatStem, feedback, topicOf, go, render, modal });
+
   function empty(titleText, text, action="", glyph="book"){
     return '<div class="empty"><div class="empty-icon">'+icon(glyph)+'</div><h2>'+html(titleText)+'</h2><p>'+html(text)+'</p>'+action+'</div>';
   }
@@ -107,7 +90,7 @@
       const status=answerStatus(k,active.answers[k]);
       return '<button type="button" class="num '+status+(active.flags[k]?' flagged':'')+(i===j?' current':'')+'" '+(i===j?'aria-current="step"':"")+' data-act="jump" data-index="'+j+'" aria-label="'+html("第 "+(j+1)+" 题，"+statusLabel(status)+(active.flags[k]?"，已标记":""))+'">'+(j+1)+'</button>';
     }).join("");
-    return '<a class="back" href="#/home">'+icon("back")+'学习首页</a><div class="exam-heading"><h1>'+ (active.mode==="exam"?"法理学模拟考试":modeName(active.mode))+'</h1><button type="button" class="text-btn" data-act="rules">'+icon("info")+'评分规则</button></div><div class="exam-layout"><section class="card question-panel" aria-label="当前题目"><div class="question-top"><div class="meta-line"><span class="question-type">'+typeName(q.type)+'</span><span class="topic-tag">'+html(topicOf(q))+'</span></div><button type="button" class="flag '+(flagged?"on":"")+'" data-act="flag" aria-pressed="'+flagged+'">'+icon("flag")+(flagged?"已标记":"标记此题")+'</button></div><div class="question-meta">第 '+(i+1)+' / '+total+' 题 · 每题 2 分</div><h2 class="stem" id="current-stem" tabindex="-1">'+formatStem(q)+'</h2><div class="options" role="'+(multi||fill?"group":"radiogroup")+'" aria-labelledby="current-stem">'+options+'</div><div class="exam-controls">'+button("上一题","prev","btn-light","",i===0?"disabled":"")+ (i===total-1?button("检查并交卷","confirm-submit"):button("下一题","next"))+'</div></section><aside class="card answer-sheet"><div class="sheet-title"><h2>答题卡</h2><span class="counter" id="answered-count">已答 '+n+' / '+total+'</span></div><div class="progress" role="progressbar" aria-label="答题进度" aria-valuenow="'+n+'" aria-valuemax="'+total+'"><i style="width:'+n/total*100+'%"></i></div><button type="button" class="text-btn sheet-mobile" data-act="sheet-toggle" aria-expanded="'+sheetOpen+'">'+(sheetOpen?"收起答题卡":"展开答题卡")+icon(sheetOpen?"up":"down")+'</button><div class="sheet-inner '+(sheetOpen?"open":"")+'"><div class="grid-nums">'+numbers+'</div><div class="legend"><span><b></b>未答</span><span><b class="done"></b>已答</span><span><b class="partial"></b>部分已填</span><span><b class="marked"></b>标记</span></div>'+button("提交试卷","confirm-submit","btn-light btn-block","check")+'</div></aside></div>';
+    return '<a class="back" href="#/tests">'+icon("back")+'考试</a><div class="exam-heading"><h1>'+ (active.mode==="exam"?"法理学模拟考试":modeName(active.mode))+'</h1><button type="button" class="text-btn" data-act="rules">'+icon("info")+'评分规则</button></div><div class="exam-layout"><section class="card question-panel" aria-label="当前题目"><div class="question-top"><div class="meta-line"><span class="question-type">'+typeName(q.type)+'</span><span class="topic-tag">'+html(topicOf(q))+'</span></div><button type="button" class="flag '+(flagged?"on":"")+'" data-act="flag" aria-pressed="'+flagged+'">'+icon("flag")+(flagged?"已标记":"标记此题")+'</button></div><div class="question-meta">第 '+(i+1)+' / '+total+' 题 · 每题 2 分</div><h2 class="stem" id="current-stem" tabindex="-1">'+formatStem(q)+'</h2><div class="options" role="'+(multi||fill?"group":"radiogroup")+'" aria-labelledby="current-stem">'+options+'</div><div class="exam-controls">'+button("上一题","prev","btn-light","",i===0?"disabled":"")+ (i===total-1?button("检查并交卷","confirm-submit"):button("下一题","next"))+'</div></section><aside class="card answer-sheet"><div class="sheet-title"><h2>答题卡</h2><span class="counter" id="answered-count">已答 '+n+' / '+total+'</span></div><div class="progress" role="progressbar" aria-label="答题进度" aria-valuenow="'+n+'" aria-valuemax="'+total+'"><i style="width:'+n/total*100+'%"></i></div><button type="button" class="text-btn sheet-mobile" data-act="sheet-toggle" aria-expanded="'+sheetOpen+'">'+(sheetOpen?"收起答题卡":"展开答题卡")+icon(sheetOpen?"up":"down")+'</button><div class="sheet-inner '+(sheetOpen?"open":"")+'"><div class="grid-nums">'+numbers+'</div><div class="legend"><span><b></b>未答</span><span><b class="done"></b>已答</span><span><b class="partial"></b>部分已填</span><span><b class="marked"></b>标记</span></div>'+button("提交试卷","confirm-submit","btn-light btn-block","check")+'</div></aside></div>';
   }
   function fillFeedback(q, selected, showYour){
     const marks=E.getBlankResults(q.id,selected);
@@ -135,22 +118,42 @@
     const selected=items.filter(m=>!mistakeFilter || topicOf(getQ(m.id))===mistakeFilter);
     const action=items.length?button("练习错题","practice-wrong","btn-primary","rotate"):"";
     let out=pageHead("我的错题本",action,"同一道错题连续答对两次后，将自动移出错题本。");
-    if(!items.length)return out+'<section class="card">'+empty("错题本里还没有题目","完成模拟考试或专题练习后，答错和未作答的题目都会出现在这里。",s.active?link("继续作答","exam","btn-primary","play"):button("开始模拟考试","start-exam","btn-primary","play"),"notebook")+'</section>';
+    if(!items.length)return out+'<section class="card">'+empty("错题本里还没有题目","练习中答错的题会立即收录。考试中答错或未作答的题会在交卷后收录。",link("进入练习","practice","btn-primary","play"),"notebook")+'</section>';
     out+='<div class="flex-line"><span class="counter">待复习 '+items.length+' 题</span><label><span class="sr-only">筛选错题专题</span><select class="pick" id="mistake-filter"><option value="">全部专题</option>'+labels.map(t=>'<option value="'+html(t)+'" '+(mistakeFilter===t?"selected":"")+'>'+html(t)+'</option>').join("")+'</select></label></div>';
     return out+'<div class="entries">'+selected.map(m=>{const q=getQ(m.id);
       const lastWrong=m.lastAnswer??s.history.find(h=>h.wrongIds.includes(m.id))?.answers[m.id];
-      return '<article class="entry"><div class="entry-head"><div class="meta-line"><span class="tag">'+typeName(q.type)+'</span>'+html(topicOf(q))+'</div><span class="counter">错 '+m.wrongCount+' 次</span></div><h3>'+formatStem(q)+'</h3><div class="meta-line">连续答对 '+m.streak+' / 2 次</div><details><summary>查看答案与解析</summary>'+feedback(q,lastWrong,q.type==="fill"&&Array.isArray(lastWrong))+'</details></article>';}).join("")+'</div>';
+      return '<article class="entry"><div class="entry-head"><div class="meta-line"><span class="tag">'+typeName(q.type)+'</span>'+html(topicOf(q))+'</div><span class="counter">错 '+m.wrongCount+' 次</span></div><h3>'+formatStem(q)+'</h3><div class="meta-line">连续答对 '+m.streak+' / 2 次</div><details><summary>查看答案与解析</summary>'+feedback(q,lastWrong,Array.isArray(lastWrong))+'</details>'+link('练习这道题',scopeRoute('item:'+m.id),'btn-light')+'</article>';}).join("")+'</div>';
   }
-  function histories(s){
-    const filters=[["all","全部记录"],["exam","模拟考试"],["other","练习记录"]], list=s.history.filter(h=>historyFilter==="all" || (historyFilter==="exam"?h.mode==="exam":h.mode!=="exam"));
-    return pageHead("考试记录")+'<div class="chipbar">'+filters.map(([v,label])=>'<button type="button" class="filter '+(v===historyFilter?"selected":"")+'" aria-pressed="'+(v===historyFilter)+'" data-act="history-filter" data-value="'+v+'">'+label+'</button>').join("")+'</div>'+(!list.length?'<section class="card history-empty">'+empty("暂无"+(historyFilter==="other"?"练习":"考试")+"记录","交卷后可在这里查看每次得分、答题情况和解析。",link("返回学习首页","home","btn-light"),"clock")+'</section>':'<div class="entries">'+list.map(h=>'<a href="#/result/'+encodeURIComponent(h.id)+'" class="card history-row"><div><h3>'+html(h.mode==="topic"&&h.topic?h.topic+" · 专题练习":modeName(h.mode))+'</h3><p>'+dateTime(h.endedAt)+' · '+h.ids.length+' 题</p></div><div class="history-score"><span><strong>'+h.score+'</strong> <small>/ '+h.maxScore+' 分</small></span>'+icon("chevron")+'</div></a>').join("")+'</div>');
+  function recordName(record) {
+    if (record.mode === "topic" && record.topic) return record.topic + " · 专题练习";
+    if (record.mode !== "study") return modeName(record.mode);
+    const scope = record.scope || "";
+    if (scope.startsWith("topic:")) return scope.slice(6) + " · 章节练习";
+    if (scope.startsWith("type:")) return typeName(scope.slice(5)) + "练习";
+    if (scope === "all") return "全题库练习";
+    if (scope === "fill") return "填空练习";
+    return "错题练习";
+  }
+  function histories(s,group){
+    const practice = group === "practice";
+    const list = s.history.filter(h => practice ? h.mode !== "exam" : h.mode === "exam");
+    const label = practice ? "练习记录" : "考试记录";
+    const back = practice ? "practice" : "tests";
+    const heading = '<a class="back" href="#/'+back+'">'+icon("back")+(practice?"练习":"考试")+'</a>'+pageHead(label);
+    if (!list.length) {
+      return heading+'<section class="card history-empty">'+empty("暂无"+label,
+        practice?"完成一组练习后，可以在这里回看每道题的作答和解析。":"交卷后，可以在这里查看每次考试的分数和解析。",
+        link(practice?"进入练习":"进入考试",back,"btn-light"),"clock")+'</section>';
+    }
+    return heading+'<div class="entries">'+list.map(h=>'<a href="#/result/'+encodeURIComponent(h.id)+'" class="card history-row"><div><h3>'+html(recordName(h))+'</h3><p>'+dateTime(h.endedAt)+' · '+h.ids.length+' 题</p></div><div class="history-score"><span><strong>'+h.score+'</strong> <small>/ '+h.maxScore+' 分</small></span>'+icon("chevron")+'</div></a>').join("")+'</div>';
   }
   function resultView(s, id){
     const h=s.history.find(row=>row.id===id);
     if(!h)return pageHead("考试记录")+'<div class="card">'+empty("没有找到这份答卷","可以在当前浏览器的考试记录里查看已提交的答卷。",link("查看考试记录","history","btn-light"),"list")+'</div>';
     const filters=[["all","全部 "+h.ids.length],["wrong","错题 "+h.wrongIds.length],["flag","标记 "+Object.values(h.flags||{}).filter(Boolean).length]];
     const retry=h.wrongIds.some(qid=>s.mistakes[qid]);
-    let out='<a class="back" href="#/history">'+icon("back")+'考试记录</a>'+pageHead(modeName(h.mode)+"成绩","",dateTime(h.endedAt)+(h.topic?" · "+h.topic:""))+'<section class="card result-card"><div class="result-numbers"><div class="big-score">'+h.score+'<small>/ '+h.maxScore+' 分</small></div><div class="result-copy"><strong>答对 '+h.correctCount+' / '+h.ids.length+' 题</strong><span>用时 '+duration(h.endedAt-h.startedAt)+'</span></div></div>'+(retry?button("重练本卷错题","retry-paper","btn-light","rotate",'data-id="'+html(h.id)+'"'):link("返回学习首页","home","btn-light"))+'</section><div class="section-head"><h2>答卷解析</h2><div class="chipbar">'+filters.map(([v,label])=>'<button type="button" class="filter '+(v===resultFilter?"selected":"")+'" aria-pressed="'+(v===resultFilter)+'" data-act="result-filter" data-value="'+v+'">'+label+'</button>').join("")+'</div></div>';
+    const exam = h.mode === "exam";
+    let out='<a class="back" href="'+(exam?'#/history':'#/history/practice')+'">'+icon("back")+(exam?'考试记录':'练习记录')+'</a>'+pageHead(recordName(h)+"成绩","",dateTime(h.endedAt)+(h.topic?" · "+h.topic:""))+'<section class="card result-card"><div class="result-numbers"><div class="big-score">'+h.score+'<small>/ '+h.maxScore+' 分</small></div><div class="result-copy"><strong>答对 '+h.correctCount+' / '+h.ids.length+' 题</strong><span>用时 '+duration(h.endedAt-h.startedAt)+'</span></div></div>'+(retry?button("重练本卷错题","retry-paper","btn-light","rotate",'data-id="'+html(h.id)+'"'):link("返回学习首页","home","btn-light"))+'</section><div class="section-head"><h2>答卷解析</h2><div class="chipbar">'+filters.map(([v,label])=>'<button type="button" class="filter '+(v===resultFilter?"selected":"")+'" aria-pressed="'+(v===resultFilter)+'" data-act="result-filter" data-value="'+v+'">'+label+'</button>').join("")+'</div></div>';
     const filtered=h.ids.map((qid,i)=>({qid,i})).filter(({qid})=>resultFilter==="all" || (resultFilter==="wrong"?h.wrongIds.includes(qid):h.flags?.[qid]));
     if(!filtered.length)return out+'<section class="card">'+empty(resultFilter==="wrong"?"本次全部答对":"没有标记的题目",resultFilter==="wrong"?"可以切换到「全部」查看各题解析。":"答题时可以标记想回顾的题目。","","check")+'</section>';
     return out+'<div class="entries">'+filtered.map(({qid,i})=>{
@@ -168,39 +171,32 @@
     popup.innerHTML='<div class="dialog-body"><div class="dialog-head"><h2 id="popup-title">'+html(titleText)+'</h2><button type="button" class="icon-btn" data-act="close" aria-label="关闭">'+icon("close")+'</button></div><div class="dialog-content">'+body+'</div><div class="dialog-actions">'+actions+'</div></div>';
     if(!popup.open)popup.showModal();
   }
-  function start(kind, arg=null){
-    const current=E.getState().active;
-    if(current){
-      pendingStart={kind,arg};
-      modal("有一份答卷正在进行",'<p>你可以继续上次的答卷。开始新练习会清除这份尚未提交的答卷。</p>',button("放弃本卷并开始","replace","btn-light")+button("继续上次答卷","resume"));
+  function startExam() {
+    const current = E.getState().active;
+    if (current) {
+      modal("重新开始考试？", "<p>新建试卷会清除本次尚未交卷的考试进度。</p>",
+        button("继续上次考试","resume","btn-light") + button("重新组卷","replace"));
       return;
     }
-    const active=kind==="exam"?E.startExam():kind==="topic"?E.startTopicPractice(arg):kind==="fill"?E.startFillPractice():E.startPractice(arg||undefined);
-    if(!active){modal("暂时无法组卷","<p>"+(kind==="exam"?"目前可用题目不足 50 道。":"当前没有可用的练习题。")+"</p>",button("知道了","close"));return;}
-    sheetOpen=false;go("exam");
+    if (!E.startExam()) {
+      modal("暂时无法组卷","<p>目前可用题目不足 50 道。</p>",button("知道了","close"));
+      return;
+    }
+    sheetOpen = false;
+    go("exam");
   }
   function handleAction(el){
+    if (study.action(el)) return;
     const act=el.dataset.act, s=E.getState(), active=s.active;
     switch(act){
       case "close": popup.close();return;
       case "rules":
-        modal("组卷与评分规则",'<ul class="rule-list"><li>每场模拟考试抽取 50 道不重复的题，含至少 10 道填空题。每题 2 分，满分 100 分。</li><li>单选、判断选对得分。多选须选全，错选、漏选和未作答均得 0 分。</li><li>后续组卷优先抽取最多 10 道待复习错题，其余题目随机补足。其他题不足时会增加错题数量。</li><li>填空题按题干编号填写。同一题的空全部答对得 2 分，错填或漏填得 0 分。系统接受题库列出的同义写法，并自动处理空格、标点和全半角差异。</li><li>填空专项与章节练习每次最多 10 题。错题连续答对两次后移出错题本，练习成绩单独记录。</li></ul>',button("我知道了","close"));return;
-      case "start-exam": start("exam");return;
-      case "start-fill": start("fill");return;
-      case "topic": start("topic",el.dataset.topic);return;
-      case "practice-wrong": {
-        if(route()[0]==="mistakes"&&mistakeFilter){
-          const candidates=Object.values(s.mistakes).filter(m=>topicOf(getQ(m.id))===mistakeFilter).map(m=>m.id);
-          for(let i=candidates.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[candidates[i],candidates[j]]=[candidates[j],candidates[i]];}
-          start("practice",candidates.slice(0,10));
-        }else start("practice");
-        return;
-      }
-      case "retry-paper": {const h=s.history.find(h=>h.id===el.dataset.id);if(h)start("practice",h.wrongIds);return;}
-      case "replace": {popup.close();if(pendingStart){const p=pendingStart;pendingStart=null;E.discardActive();start(p.kind,p.arg);}return;}
-      case "resume":popup.close();pendingStart=null;go("exam");return;
-      case "topics-more":allTopics=!allTopics;render(false);break;
-      case "history-filter":historyFilter=el.dataset.value;render(false);break;
+        modal("组卷与评分规则",'<ul class="rule-list"><li>每场模拟考试抽取 50 道不重复的题，含至少 10 道填空题。每题 2 分，满分 100 分。</li><li>单选、判断选对得分。多选须选全，错选、漏选和未作答均得 0 分。</li><li>后续组卷优先抽取最多 10 道待复习错题，其余题目随机补足。其他题不足时会增加错题数量。</li><li>填空题按题干编号填写。同一题的空全部答对得 2 分，错填或漏填得 0 分。系统接受题库列出的同义写法，并自动处理空格、标点和全半角差异。</li><li>交卷后统一显示成绩和答案。错题会收入错题本，连续答对两次后移出。</li></ul>',button("我知道了","close"));return;
+      case "start-exam": startExam(); return;
+      case "practice-wrong": go(scopeRoute(mistakeFilter ? "wrong-topic:" + mistakeFilter : "wrong")); return;
+      case "retry-paper": go(scopeRoute("paper:" + el.dataset.id)); return;
+      case "replace": popup.close(); E.discardActive(); startExam(); return;
+      case "resume": popup.close(); go("exam"); return;
       case "result-filter":resultFilter=el.dataset.value;render(false);break;
       case "sheet-toggle":sheetOpen=!sheetOpen;render(false);break;
       case "flag":if(active){E.toggleFlag();render(false);}break;
@@ -227,9 +223,22 @@
       app.innerHTML=nav("home")+'<main class="wrap page" id="page">'+pageHead("学习工作台")+'<div class="card">'+empty("题库暂时未加载","请刷新页面后重试。","","book")+'</div></main>';return;
     }
     const [r="home",extra=""]=route(), page=r||"home", s=E.getState();
-    const tabs={home:"home",fill:"home",exam:"home",mistakes:"mistakes",result:"history",history:"history"};
-    const content=page==="exam"?questionView(s.active):page==="fill"?fillView(s):page==="mistakes"?mistakesView(s):page==="history"?histories(s):page==="result"?resultView(s,extra):dashboard(s);
-    const pages={home:"学习工作台",fill:"填空专项",exam:"答题",mistakes:"错题本",history:"考试记录",result:"答卷解析"};
+    const tabs={practice:"practice", study:"practice", fill:"practice", mistakes:"practice", tests:"tests", exam:"tests", history:"tests", result:"tests"};
+    let content;
+    switch(page){
+      case "practice": content=study.home(); break;
+      case "study": content=study.question(decodeScope(extra),previousRoute!==location.hash); break;
+      case "fill": content=study.question("fill",previousRoute!==location.hash); break;
+      case "tests": content=modules.tests(s); break;
+      case "exam": content=questionView(s.active); break;
+      case "mistakes": content=mistakesView(s); break;
+      case "history": content=histories(s,extra); break;
+      case "result": content=resultView(s,extra); break;
+      default: content=modules.home(s);
+    }
+    const pages={home:"学习首页", practice:"练习", study:"题库练习", fill:"填空练习", tests:"考试", exam:"模拟考试", mistakes:"错题本", history:"考试记录", result:"答卷解析"};
+    if (page === "history" && extra === "practice") { tabs.history="practice"; pages.history="练习记录"; }
+    if (page === "result" && s.history.some(h=>h.id===extra && h.mode!=="exam")) tabs.result="practice";
     document.title=(pages[page]||"学习工作台")+" · 法理自习室";
     app.innerHTML=nav(tabs[page]||"home")+'<main class="wrap page" id="page" tabindex="-1">'+(s.storageAvailable?"":'<div role="status" class="warning">当前浏览器无法保存记录，关闭页面后本次进度可能丢失。</div>')+content+'</main><footer class="foot"><div class="wrap"><span class="foot-brand">'+icon("book")+'法理自习室</span><span>学习进度保存在当前浏览器</span></div></footer>';
     if(scroll && previousRoute!==location.hash) window.scrollTo(0,0);
@@ -259,11 +268,13 @@
     tile.setAttribute("aria-label","第 "+(active.index+1)+" 题，"+statusLabel(status)+(active.flags[id]?"，已标记":""));
   }
   app.addEventListener("input",e=>{
+    if(study.input(e.target))return;
     if(e.target.name!=="blank")return;
     const answer=Array.from(app.querySelectorAll('input[name="blank"]'),input=>input.value);
     saveAnswer(e.target.dataset.question,answer);
   });
   app.addEventListener("change",e=>{
+    if(study.change(e.target))return;
     if(e.target.id==="mistake-filter"){mistakeFilter=e.target.value;render(false);document.getElementById("mistake-filter")?.focus();return;}
     if(e.target.name!=="answer")return;
     const active=E.getState().active;if(!active)return;
