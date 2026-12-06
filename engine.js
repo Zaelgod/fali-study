@@ -4,12 +4,15 @@
   const STORAGE_KEY = "fali-study-room.exam.v1";
   const EXAM_SIZE = 50;
   const REVIEW_SIZE = 10;
+  const MIN_EXAM_FILLS = 10;
   const bank = (window.QUESTION_BANK || []).map(question => ({
     ...question,
     id: String(question.id)
   }));
   const byId = new Map(bank.map(question => [question.id, question]));
   const ids = Array.from(byId.keys());
+  const isFill = id => byId.get(id).type === "fill";
+  const fillIds = ids.filter(isFill);
   const emptyState = () => ({ active: null, history: [], mistakes: {} });
   let state = emptyState();
   let storageAvailable = true;
@@ -66,15 +69,41 @@
 
   function cleanAnswer(question, selected) {
     if (!question || !Array.isArray(selected)) return [];
+    if (question.type === "fill") {
+      return question.blanks.map((_, index) => typeof selected[index] === "string" ? selected[index] : "");
+    }
     const valid = selected.filter(index =>
       Number.isInteger(index) && index >= 0 && index < question.options.length
     );
     return [...new Set(valid)].sort((a, b) => a - b);
   }
 
+  function normalizeBlank(text) {
+    return typeof text === "string" ? text.normalize("NFKC").toLowerCase().replace(/[\s\p{P}]+/gu, "") : "";
+  }
+
+  function getBlankResults(id, selected) {
+    const question = byId.get(String(id));
+    if (question?.type !== "fill") return [];
+    return question.blanks.map((variants, index) => {
+      const input = normalizeBlank(selected?.[index]);
+      return Boolean(input) && variants.some(variant => normalizeBlank(variant) === input);
+    });
+  }
+
+  function isAnswered(id, selected) {
+    const question = byId.get(String(id));
+    const answer = cleanAnswer(question, selected);
+    if (question?.type === "fill") {
+      return answer.length === question.blanks.length && answer.every(text => Boolean(normalizeBlank(text)));
+    }
+    return answer.length > 0;
+  }
+
   function isCorrect(id, selected) {
     const question = byId.get(String(id));
     if (!question) return false;
+    if (question.type === "fill") return getBlankResults(id, selected).every(Boolean);
     const answer = cleanAnswer(question, selected);
     return answer.length > 0 && answer.length === question.answer.length &&
       question.answer.every(index => answer.includes(index));
@@ -94,6 +123,17 @@
     return state.active;
   }
 
+  function drawWithFillMinimum(shuffledPool, count, minimum) {
+    const drawn = shuffledPool.slice(0, count);
+    const shortfall = minimum - drawn.filter(isFill).length;
+    if (shortfall <= 0) return drawn;
+    const replacements = shuffledPool.slice(count).filter(isFill).slice(0, shortfall);
+    for (let i = drawn.length - 1; i >= 0 && replacements.length; i--) {
+      if (!isFill(drawn[i])) drawn[i] = replacements.pop();
+    }
+    return drawn;
+  }
+
   function startExam() {
     refresh();
     if (state.active) return state.active;
@@ -102,7 +142,17 @@
     const other = shuffle(ids.filter(id => !Object.hasOwn(state.mistakes, id)));
     // Use extra review items only when the remaining bank is too small to fill the paper.
     const reviewCount = Math.max(Math.min(REVIEW_SIZE, wrong.length), EXAM_SIZE - other.length);
-    return start("exam", [...wrong.slice(0, reviewCount), ...other.slice(0, EXAM_SIZE - reviewCount)]);
+    const fillTarget = Math.min(MIN_EXAM_FILLS, fillIds.length);
+    const review = drawWithFillMinimum(wrong, reviewCount, fillTarget - other.filter(isFill).length);
+    const fresh = drawWithFillMinimum(other, EXAM_SIZE - reviewCount, fillTarget - review.filter(isFill).length);
+    return start("exam", [...review, ...fresh]);
+  }
+
+  function startFillPractice() {
+    refresh();
+    if (state.active) return state.active;
+    if (!fillIds.length) return null;
+    return start("fill", shuffle(fillIds).slice(0, REVIEW_SIZE));
   }
 
   function startPractice(selectedIds) {
@@ -138,8 +188,9 @@
     if (!active.ids.includes(id)) return;
     const question = byId.get(id);
     const answer = cleanAnswer(question, selected);
-    if (question.type !== "multiple" && answer.length > 1) return;
-    if (answer.length) active.answers[id] = answer;
+    if (question.type !== "multiple" && question.type !== "fill" && answer.length > 1) return;
+    const hasInput = question.type === "fill" ? answer.some(text => text.length > 0) : answer.length > 0;
+    if (hasInput) active.answers[id] = answer;
     else delete active.answers[id];
     persist();
   }
@@ -170,6 +221,7 @@
           id,
           wrongCount: (mistake?.wrongCount || 0) + 1,
           streak: 0,
+          lastAnswer: active.answers[id] || [],
           lastWrongAt: endedAt
         };
       }
@@ -215,7 +267,8 @@
       refresh();
       return { ...state, storageAvailable };
     },
-    getStats, startExam, startPractice, startTopicPractice, setIndex, setAnswer, toggleFlag, submit, isCorrect,
+    getStats, startExam, startPractice, startTopicPractice, startFillPractice, setIndex, setAnswer,
+    toggleFlag, submit, isCorrect, isAnswered, getBlankResults,
     discardActive() {
       refresh();
       state.active = null;
